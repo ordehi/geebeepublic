@@ -4,6 +4,7 @@
 <link rel="icon" href="data:,">
 <style>
 * { box-sizing: border-box }
+body, main * { -webkit-user-select:none; user-select:none; -webkit-touch-callout:none }
 body { margin: 0; min-height: 100svh; display: grid; place-items: center; background: #10191d; color: #dce8e3; font: 16px/1.4 system-ui,sans-serif }
 main { width: min(100vw, 320px) }
 @media (min-width:480px) and (min-height:515px) { main { width:480px } }
@@ -27,30 +28,40 @@ summary { cursor:pointer; color:#b6c8c3; font-size:14px; padding:8px 0 }
 /* Reserve the summary row so expanding help below it keeps the board in place. */
 details { height:36px; padding:0 5px }
 details a { color:inherit }
-.pad-bank,.action-bank { display:none }
+.pad-bank,.action-bank,.system-bank { display:none }
 @media (any-pointer:coarse) {
   body { padding:env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left) }
   main { width:100%; max-width:660px }
-  .console { --key:clamp(44px,11vw,58px); display:grid; grid-template-areas:"screen screen" "pad actions"; grid-template-columns:1fr 1fr; gap:14px 0; align-items:center; justify-items:center }
-  .display { grid-area:screen; width:min(100%,calc((100svh - 222px) * 10 / 9)); min-width:160px }
-  .pad-bank,.action-bank { display:grid; gap:9px; justify-items:center; user-select:none; -webkit-user-select:none; touch-action:none }
+  .console { --key:clamp(44px,11.8vw,60px); --gap:clamp(12px,2svh,20px);
+    display:grid; grid-template-areas:"screen screen" "system system" "pad actions"; grid-template-columns:1fr 1fr;
+    row-gap:var(--gap); align-items:center; justify-items:center }
+  .display { grid-area:screen; width:min(100%,calc((100svh - 3 * var(--key) - 2 * var(--gap) - 88px - env(safe-area-inset-top) - env(safe-area-inset-bottom)) * 10 / 9)) }
+  .pad-bank,.action-bank,.system-bank { display:flex; align-items:center; justify-content:center; touch-action:none }
   .pad-bank { grid-area:pad } .action-bank { grid-area:actions }
-  .pad { display:grid; grid-template:repeat(3,var(--key))/repeat(3,var(--key)); touch-action:none }
-  .console [data-button] { border:1px solid #667876; color:#e6e7c1; background:#2c3b40; padding:0; touch-action:none; -webkit-tap-highlight-color:transparent; font:bold 20px/1 monospace }
-  .console [data-button]:active,.console [data-button].down { background:#50624d; color:white }
-  [data-button="up"] { grid-area:1/2 } [data-button="left"] { grid-area:2/1 }
-  [data-button="right"] { grid-area:2/3 } [data-button="down"] { grid-area:3/2 }
-  .face { height:calc(3 * var(--key)); display:flex; gap:7px; align-items:center }
-  .face button { width:calc(var(--key) + 2px); height:calc(var(--key) + 2px); border-radius:50%; transform:translateY(12px) }
+  .system-bank { grid-area:system; gap:16px }
+  .pad { display:grid; position:relative; grid-template:repeat(3,var(--key))/repeat(3,var(--key)); touch-action:none }
+  .pad::before { content:""; grid-area:2/2; background:#35474b; pointer-events:none }
+  .console [data-button] { touch-action:none; -webkit-tap-highlight-color:transparent }
+  .pad button,.face button { color:#e6e7c1; font:bold 20px/1 monospace; padding:0; border:1px solid #657775; background:#35474b }
+  .pad button:active,.face button:active,.pad button.down { background:#596d57; color:white }
+  .pad [data-button="up"] { grid-area:1/2; border-bottom-width:0; border-radius:9px 9px 0 0 }
+  .pad [data-button="left"] { grid-area:2/1; border-right-width:0; border-radius:9px 0 0 9px }
+  .pad [data-button="right"] { grid-area:2/3; border-left-width:0; border-radius:0 9px 9px 0 }
+  .pad [data-button="down"] { grid-area:3/2; border-top-width:0; border-radius:0 0 9px 9px }
+  .face { display:flex; align-items:center; gap:clamp(8px,2vw,14px) }
+  .face button { width:calc(var(--key) + 9px); height:calc(var(--key) + 9px); border-radius:50%; background:#424e41; transform:translateY(12px) }
   .face button:last-child { transform:translateY(-12px) }
-  .console .system { border-radius:18px; min-height:44px; min-width:72px; font:600 14px system-ui }
+  .system { min-width:60px; min-height:44px; padding:0 8px; border:0; border-radius:12px; background:transparent; color:#bbc8bc; font:600 13px/1 system-ui }
+  .system::before { display:block; content:""; width:26px; height:6px; border-radius:5px; margin:0 auto 5px; background:#748884 }
   details { height:auto; min-height:36px; text-align:center }
   .menu-card button { min-height:44px }
 }
 @media (any-pointer:coarse) and (orientation:landscape) {
   main { max-width:1120px }
-  .console { --key:clamp(44px,6vw,58px); grid-template-areas:"pad screen actions"; grid-template-columns:1fr minmax(0,min(calc(100% - 6 * var(--key) - 16px),calc((100svh - 52px - env(safe-area-inset-top) - env(safe-area-inset-bottom)) * 10 / 9))) 1fr; gap:4px }
-  .display { width:100%; min-width:0 }
+  .console { --key:clamp(44px,6vw,58px); grid-template-areas:"pad screen actions" "pad system actions";
+    grid-template-columns:1fr minmax(0,min(calc(100% - 6 * var(--key) - 18px),calc((100svh - 91px - env(safe-area-inset-top) - env(safe-area-inset-bottom)) * 10 / 9))) 1fr; gap:6px }
+  .display { width:100% }
+  .pad-bank,.action-bank { transform:translateY(min(5svh,22px)) }
 }
 </style>
 <main>
@@ -60,10 +71,9 @@ details a { color:inherit }
 <nav class="game-menu" aria-label="Game menu" hidden></nav>
 </div>
 <output class="sr" aria-live="polite"></output>
-<div class="pad-bank"><div class="pad"><button data-button="left" aria-label="Move left">←</button><button data-button="right" aria-label="Move right">→</button><button data-button="up" aria-label="Move up">↑</button><button data-button="down" aria-label="Move down">↓</button></div>
-  <button class="system" data-button="select">Select</button></div>
-<div class="action-bank"><div class="face"><button data-button="b" aria-label="B — back or fire Tidecaster">B</button><button data-button="a" aria-label="A — interact or confirm">A</button></div>
-  <button class="system" data-button="start">Start</button></div>
+<div class="pad-bank"><div class="pad"><button data-button="left" aria-label="Move left">←</button><button data-button="right" aria-label="Move right">→</button><button data-button="up" aria-label="Move up">↑</button><button data-button="down" aria-label="Move down">↓</button></div></div>
+<div class="action-bank"><div class="face"><button data-button="b" aria-label="B — back or fire Tidecaster">B</button><button data-button="a" aria-label="A — interact or confirm">A</button></div></div>
+<div class="system-bank"><button class="system" data-button="select">Select</button><button class="system" data-button="start">Start</button></div>
 </div>
 <details><summary>Controls &amp; display</summary>
 <p id="save-status" class="hint" role="status"></p>
@@ -712,40 +722,76 @@ window.addEventListener('keydown', e => {
   press(button);
 });
 window.addEventListener('keyup',e=>heldDirections.delete(e.code));
+const pad=document.querySelector('.pad');
+let padPointer=null;
+function steer(id,target) {
+  const prior=heldDirections.get(id);
+  if (prior===target) return;
+  if (prior) pad.querySelector('[data-button="'+prior+'"]').classList.remove('down');
+  heldDirections.delete(id);
+  if (target) {
+    heldDirections.set(id,target);
+    pad.querySelector('[data-button="'+target+'"]').classList.add('down');
+    press(target);
+  } else if (nextButton===prior) nextButton=null;
+}
 function releaseControls() {
   clearTimeout(turnTimer); heldDirections.clear(); nextButton=null;
-  document.querySelectorAll('.pad .down').forEach(btn=>btn.classList.remove('down'));
+  if (padPointer!==null && pad.hasPointerCapture(padPointer)) pad.releasePointerCapture(padPointer);
+  padPointer=null;
+  pad.querySelectorAll('.down').forEach(btn=>btn.classList.remove('down'));
 }
 window.addEventListener('blur',releaseControls);
 window.matchMedia('(orientation:landscape)').addEventListener('change',releaseControls);
 document.addEventListener('visibilitychange',()=>{ if (document.hidden) releaseControls(); });
+const consoleArea=document.querySelector('.console');
+for (const event of ['selectstart','contextmenu','dragstart']) {
+  consoleArea.addEventListener(event,e=>e.preventDefault());
+}
+function padDirection(e) {
+  const r=pad.getBoundingClientRect(), x=(e.clientX-r.left)/r.width-.5, y=(e.clientY-r.top)/r.height-.5;
+  const reach=Math.max(Math.abs(x),Math.abs(y));
+  if (reach<.11 || reach>.5) return;
+  if (Math.abs(x)>Math.abs(y)) return x<0?'left':'right';
+  return y<0?'up':'down';
+}
+pad.onpointerdown=e=>{
+  if (e.button!==0 || padPointer!==null) return;
+  e.preventDefault();
+  padPointer=e.pointerId; pad.setPointerCapture(padPointer);
+  const dir=padDirection(e);
+  if (view==='playing') steer(padPointer,dir);
+  else if (dir) press(dir);
+};
+pad.onpointermove=e=>{
+  if (e.pointerId===padPointer && view==='playing') steer(padPointer,padDirection(e));
+};
+function endPad(e) {
+  if (e.pointerId!==padPointer) return;
+  steer(padPointer,undefined); padPointer=null;
+}
+pad.onpointerup=pad.onpointercancel=pad.onlostpointercapture=endPad;
 document.querySelectorAll('[data-button]').forEach(btn=>{
   const button=btn.dataset.button;
-  const directional=actions[button]<4;
-  function steer(id,target) {
-    const prior=heldDirections.get(id);
-    if (prior===target) return;
-    if (prior) document.querySelector('[data-button="'+prior+'"]').classList.remove('down');
-    heldDirections.delete(id);
-    if (target) {
-      heldDirections.set(id,target);
-      document.querySelector('[data-button="'+target+'"]').classList.add('down');
-      press(target);
-    } else if (nextButton===prior) nextButton=null;
-  }
-  btn.onpointerdown=e=>{
-    if (e.button!==0) return;
-    e.preventDefault(); btn.setPointerCapture(e.pointerId);
-    if (directional && view==='playing') steer(e.pointerId,button);
-    else press(button);
-  };
-  if (directional) {
-    btn.onpointermove=e=>{
-      if (!btn.hasPointerCapture(e.pointerId) || view!=='playing') return;
-      const target=document.elementFromPoint(e.clientX,e.clientY)?.closest('.pad button');
-      steer(e.pointerId,target?.dataset.button);
+  if (btn.closest('.system-bank')) {
+    // A deliberate tap activates on release; a slip or a drag cancels it.
+    let tap=null;
+    btn.onpointerdown=e=>{
+      if (e.button!==0 || tap) return;
+      e.preventDefault(); btn.setPointerCapture(e.pointerId);
+      tap={id:e.pointerId,x:e.clientX,y:e.clientY};
     };
-    btn.onlostpointercapture=e=>steer(e.pointerId,undefined);
+    btn.onpointermove=e=>{
+      if (tap?.id===e.pointerId && Math.hypot(e.clientX-tap.x,e.clientY-tap.y)>12) tap=null;
+    };
+    btn.onpointerup=e=>{
+      if (tap?.id!==e.pointerId) return;
+      tap=null;
+      if (btn.contains(document.elementFromPoint(e.clientX,e.clientY))) press(button);
+    };
+    btn.onpointercancel=btn.onlostpointercapture=e=>{if(tap?.id===e.pointerId) tap=null;};
+  } else if (btn.closest('.face')) {
+    btn.onpointerdown=e=>{if(e.button===0) {e.preventDefault(); press(button);}};
   }
   btn.onclick=e=>{if (e.detail===0) press(button);};
 });
