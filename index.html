@@ -542,8 +542,6 @@ function lettering(x,y,label,color) {
 }
 const miniTerrain=new Map(Object.entries(assets.ids).flatMap(([name,id])=>
   /^(TREE_|HEDGE|WALL_|SHRUB|PILASTER)/.test(name)?[[id,'woods']]:/^(POOL|SUNKEN)/.test(name)?[[id,'water']]:[]));
-// Hand-pixeled emblems. The same silhouette appears on the trail, in the
-// world and in the matching recess on Pip's doorstep.
 const fieldIcons={
   knock:['..ooooo..','.oxxxx.o.','.ox..x.o.','..ooooo..','..oxxo...','.ox..xo..','.ox..xo..','..oxxo...','...oo....'],
   hum:['....ooooo','....oxxxo','....ooooo','....ox.ox','....ox.ox','.oooox.ox','oxxxoxooo','oxxxooxxo','.ooo..oo.'],
@@ -575,43 +573,7 @@ function keyCap(key,x,y) {
 }
 const goalMasks=assets.story.goals.map(g=>Object.keys(g.methods).reduce((mask,key)=>mask|assets.story.flags[key],0));
 const places=assets.story.places, goals=assets.story.goals, flags=assets.story.flags;
-const fields=Object.keys(places).map(Number);
-const landmark=name=>fields.find(id=>places[id].landmark===name);
 const goalAt=id=>goals.findIndex(g=>Object.values(g.sources).includes(id));
-const links=new Map(fields.map(id=>[id,offsets.map((_,d)=>game.field_neighbor(id-1,d)+1)]));
-function trailDistances(sources) {
-  const distances=new Map(sources.map(id=>[id,0])), queue=[...sources];
-  for(let i=0;i<queue.length;i++) for(const next of links.get(queue[i])??[]) {
-    if (next===256 || distances.has(next)) continue;
-    distances.set(next,distances.get(queue[i])+1); queue.push(next);
-  }
-  return distances;
-}
-let routeCache, routedFacts=-1, routedRoom=-1;
-function trailsFor(here,facts) {
-  if (facts===routedFacts && here===routedRoom) return routeCache;
-  const routes=[[],[],[],[]];
-  function pointTo(key,targets) {
-    const dist=trailDistances(targets), remaining=dist.get(here);
-    if (!remaining) return;
-    const d=links.get(here).findIndex(id=>dist.get(id)===remaining-1);
-    if(d>=0) routes[d].push(key);
-  }
-  if (!(facts&(flags.home|flags.road))) {
-    if (goalMasks.every(mask=>facts&mask)) {
-      pointTo(facts&flags.asked?'wheel':'pip',[landmark(facts&flags.asked?'wheels':'spring')]);
-      if (facts&flags.asked) pointTo('root',[landmark('spring')]);
-    } else goals.forEach((goal,i)=>{
-      if (facts&goalMasks[i]) return;
-      let targets=Object.values(goal.sources);
-      if (goal.id==='hum' && here===goal.sources.tune && !(facts&flags.melody))
-        targets=[landmark('melody')];
-      pointTo(goal.id,targets);
-    });
-  }
-  routedFacts=facts; routedRoom=here; routeCache=routes;
-  return routes;
-}
 let seenFacts=0, flights=[], hitFlash=0, fallen=0, hitRook=0, enemyTween=null;
 function witnessSounds(from) {
   if (!Number.isInteger(from)) from=game.player_at();
@@ -704,26 +666,7 @@ function fieldBubble(tile,key,bob,button) {
 function drawFieldSigns(now) {
   const here=game.level()+1, place=places[here], facts=game.story_facts();
   const bob=Math.round(Math.sin(now/240)), local=goalAt(here), drop=game.sound_drop();
-  const board=assets.maps[here-1], routes=trailsFor(here,facts);
-  routes.forEach((keys,d)=>{
-    if (!keys.length || game.foe_active()) return;
-    const exits=[];
-    board.forEach((_,i)=>{if(game.field_exit(here-1,i)===d) exits.push(i);});
-    if (!exits.length) return;
-    const tile=exits[Math.floor((exits.length-1)/2)], p=actorAt(tile,'');
-    const dx=d===0?-1:d===1?1:0, dy=d===2?-1:d===3?1:0;
-    const x=p.x+4-dx*2,y=p.y+3-dy*2;
-    keys.forEach((key,i)=>emblem(key,Math.max(1,Math.min(150,x+(dy?i*10:0))),Math.max(1,Math.min(134,y+(dx?i*10:0)+bob))));
-    if (place.landmark==='doorstep' && !facts && now-arrival<1800) {
-      const t=Math.min(1,(now-arrival)/1650), [px,py]=porch(here-1);
-      keys.forEach(key=>{
-        const i=goals.findIndex(g=>g.id===key), sx=px+2+i*11;
-        if(i>=0) emblem(key,sx+(x-sx)*t,py+(y-py)*t-10*Math.sin(Math.PI*t));
-      });
-    }
-    const cx=p.x+8+dx*6,cy=p.y+8+dy*6;
-    for(let n=-2;n<=2;n++) pixelBox(cx+dy*n-dx*Math.abs(n),cy+dx*n-dy*Math.abs(n),2,2,'#293142');
-  });
+  const board=assets.maps[here-1];
   const near=tile=>Math.abs(game.player_at()%10-tile%10)+Math.abs(Math.floor(game.player_at()/10)-Math.floor(tile/10))<=2;
   if(local>=0 && !(facts&goalMasks[local]) && !game.foe_active()) {
     if(drop!==255) {
