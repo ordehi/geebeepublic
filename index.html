@@ -83,7 +83,7 @@ button:hover,button:focus-visible { background: #35515a }
 }
 </style>
 <main>
-<div class="toolbar"><div class="key-guide" role="group" aria-label="Keyboard controls"><span><kbd>Z</kbd> A</span><span><kbd>X</kbd> B</span><span><kbd>Q</kbd> Start</span><span><kbd>W</kbd> Select</span></div><button id="settings-open" aria-haspopup="dialog" aria-controls="settings">Controls &amp; display</button></div>
+<div class="toolbar"><button id="settings-open" aria-haspopup="dialog" aria-controls="settings">Controls &amp; display</button></div>
 <div class="console">
 <div class="display">
 <canvas width="160" height="144" tabindex="-1" aria-label="Tidelock game board"></canvas>
@@ -96,6 +96,7 @@ button:hover,button:focus-visible { background: #35515a }
 </div>
 <dialog id="settings" aria-labelledby="settings-title">
 <div class="settings-heading"><h2 id="settings-title">Controls &amp; display</h2><button id="settings-done" autofocus>Done</button></div>
+<div class="key-guide" role="group" aria-label="Keyboard controls"><span><kbd>Z</kbd> A</span><span><kbd>X</kbd> B</span><span><kbd>Q</kbd> Start</span><span><kbd>W</kbd> Select</span></div>
 <p id="save-status" class="hint" role="status"></p>
 <label class="setting">Display <select aria-label="Display mode"><option value="cgb">Game Boy Color</option><option value="dmg">Original Game Boy</option></select></label>
 <label class="setting">Encounters <select id="encounter" aria-label="Encounter timing"><option value="step">Step-based encounters</option><option value="live">Real-time encounters</option></select></label>
@@ -130,7 +131,7 @@ function ramBeat(action=false) {
     if (hp>game.foe_hp()) hitRook=now+300;
     if (from!==game.foe_at() && game.foe_at()!==255 && event!==5)
       enemyTween={from,to:game.foe_at(),time:now};
-    checkpoint(from); paintGround(); render();
+    checkpoint(); paintGround(); render();
     return event===2 || event===5;
   }
   const from=game.ram_at(), player=game.player_at(), direction=game.ram_aim();
@@ -340,7 +341,7 @@ function drawLoad(x,y,id,room,now) {
 }
 function paintRoom(ctx,room,map) {
   const w=game.width();
-  if (ctx===groundCtx) groundRam=-1;
+  if (ctx===groundCtx) {groundRam=-1;liftingGateTile=null;}
   ctx.fillStyle=mode.value==='dmg'?'#000':'rgb('+assets.themes[assets.roomThemes[room]].SOIL[3].map(v=>v*8).join(',')+')';
   ctx.fillRect(0,0,160,144);
   map.forEach((id,i)=>{
@@ -358,10 +359,16 @@ function paintGround() {
   paintRoom(groundCtx,walk?.room??game.level(),walk?.map??groundMap());
   if (pan) paintRoom(pan.layer.getContext('2d'),pan.room,pan.map);
 }
+function guideActor(tile,room,ox=0,oy=0) {
+  const guide=actorAt(tile,resident(room),ox,oy);
+  guide.helped=residentHelped(people.find(p=>p.from===room+1)?.id);
+  return guide;
+}
 function drawCast(cast) {
   for (const p of cast) screen.drawImage(characters.SHADOW[mode.value],p.x,p.y-8);
   for (const p of cast.sort((a,b)=>a.y-b.y)) {
     screen.drawImage(characters[p.pose][mode.value],p.x,p.y-8-(p.lift??0));
+    if(p.helped) emblem('heart',p.x+4,p.y-16);
   }
 }
 function actorAt(pos,pose,ox=0,oy=0) {
@@ -401,8 +408,8 @@ function drawPan() {
   const cast=[{x:Math.round(start.x+(end.x-start.x)*t),
                y:Math.round(start.y+(end.y-start.y)*t),
                pose:hero[pan.direction]+(t>0.2 && t<0.8?'_1':'')}];
-  if (pan.guide!==255) cast.push(actorAt(pan.guide,resident(pan.room),ox,oy));
-  if (game.guide_at()!==255) cast.push(actorAt(game.guide_at(),resident(game.level()),ix,iy));
+  if (pan.guide!==255) cast.push(guideActor(pan.guide,pan.room,ox,oy));
+  if (game.guide_at()!==255) cast.push(guideActor(game.guide_at(),game.level(),ix,iy));
   drawCast(cast);
 }
 function panFrame(now) {
@@ -414,7 +421,6 @@ function panFrame(now) {
   } else {
     pan=null;
     render();
-    if (game.take_intro() && game.world()!==3) { talk(guideScene()); return; }
     const held=Array.from(heldDirections.values()).at(-1);
     if (held) press(held,now);
   }
@@ -442,6 +448,7 @@ function render(hookEffect) {
   let lift=0;
   screen.drawImage(ground,0,0);
   const field=!walk?.transition && game.world()===3, now=performance.now();
+  if(field && places[game.level()+1].town && liftingGateTile!==null) drawLiftingGate(now);
   if (field) { drawPorch(game.level()); drawRoomActivities(now); }
   if (groundRam!==-1) {
     const p=actorAt(groundRam,'');
@@ -494,7 +501,7 @@ function render(hookEffect) {
     }
     if (now>=hitRook || Math.floor(now/70)%2) cast.push(p);
   }
-  if (guide!==255 && !(places[game.level()+1]?.cargo==='fish' && game.worker_at()!==255)) cast.push({x:16*(guide%w),y:16*Math.floor(guide/w),pose:resident(walk?.room??game.level()),lift:0});
+  if (guide!==255 && !(places[game.level()+1]?.cargo==='fish' && game.worker_at()!==255)) cast.push(guideActor(guide,walk?.room??game.level()));
   if (hookEffect && heading===2) hookEffect();
   drawCast(cast);
   if (field && foe!==255 && !(game.story_facts()&goalMasks[0])) {
@@ -503,9 +510,7 @@ function render(hookEffect) {
   }
   if (hookEffect && heading!==2) hookEffect();
   if (field && view==='playing') {
-    if(places[game.level()+1].town) drawTownPrompt();
-    else drawFieldSigns(now);
-    if(places[game.level()+1]?.town && places[game.level()+1].chimes) drawMusicScore(now);
+    if(!places[game.level()+1].town) drawFieldSigns(now);
     if(now<hitFlash && Math.floor(now/65)%2) {
       screen.strokeStyle=mode.value==='dmg'?'#000':'#e06453';screen.lineWidth=2;screen.strokeRect(1,1,158,142);
     }
@@ -527,23 +532,29 @@ function render(hookEffect) {
   }
   if (message) text(0,17,message,'SOIL');
   const label=view==='playing'?facingName():'';
-  if(label) {
-    const fieldHud=field && !places[game.level()+1].town;
-    const top=places[game.level()+1]?.chimes?(musicAtBottom()?2:129):y<72?(fieldHud && pos<20?115:129):(fieldHud?16:2);
-    pixelBox(2,top,6*label.length+6,12,'#303443');
-    lettering(5,top+2,label,mode.value==='dmg'?'#fff':'#fff2bc');
-  }
+  if(view==='effect') return;
   if (view==='playing' && game.world()===3) {
     const place=places[game.level()+1];
     const hints=game.ram_at()===255?[]:ramHints(place);
     const ready=game.sound_drop()!==255?' A gift is ready to pick up.':'';
     const combat=game.foe_active()?' Tin Rook battle. Hearts '+game.player_hp()+'/3, armor '+game.foe_hp()+'/3.':'';
-    const report=place.town?(place.region??'Bellwick')+'. '+place.name+'. '+(townTarget()?.label??townLead(place).join(' '))+activityReport(place):
-      place.name+'. '+(label?label+'. ':'')+hints.join('. ')+activityReport(place)+ready+combat+' Gifts '+goalMasks.filter(m=>game.story_facts()&m).length+'/3. Select opens the map. '+routeMessage(departureRoute());
+    const target=label?label+'. ':'';
+    let report;
+    if(place.town) {
+      const who=townTarget()?.who;
+      report=(place.region??'Bellwick')+'. '+place.name+'. '+target+townLead(place).join(' ')+activityReport(place);
+      if(who) report+=' '+who.name+' has been helped.';
+    } else {
+      const person=people.find(p=>p.from===game.level()+1);
+      report=place.name+'. '+target+hints.join('. ')+activityReport(place)+ready+combat;
+      if(person && residentHelped(person.id)) report+=' '+person.name+' has been helped.';
+      report+=' Gifts '+goalMasks.filter(m=>game.story_facts()&m).length+'/3. Select opens the map. '+routeMessage(departureRoute());
+    }
     if(status.textContent!==report) status.textContent=report;
     return;
   }
-  status.textContent='Room '+(game.level()+1)+', '+['Orchard Shrine','Bellwater Marsh','Star Lofts','Larkspur'][game.world()]+'. '+game.filled()+' of '+game.crates()+' seals lit. '+(done&&game.world()<3?'Arch open. ':'')+(grip!==255?'Holding. ':'')+label+' '+message;
+  const report='Room '+(game.level()+1)+', '+['Orchard Shrine','Bellwater Marsh','Star Lofts','Larkspur'][game.world()]+'. '+game.filled()+' of '+game.crates()+' seals lit. '+(done&&game.world()<3?'Arch open. ':'')+(grip!==255?'Holding. ':'')+label+' '+message;
+  if(status.textContent!==report) status.textContent=report;
 }
 function facingName() {
   const r=game.level(), place=places[r+1], tile=facingTile();
@@ -695,7 +706,7 @@ function drawCargo(ctx,x,y,id,room) {
 }
 let demoRoom=-1, demoStart=0, demoBeat=-1, struckAt=0, struckNote=-1;
 let scoreBeforeImpact=null;
-let missedUntil=0;
+let gateLiftStart=-Infinity;
 const chimeNames=['Long chime','Middle chime','Short chime'];
 function noteCount(id) {
   return places[id].chimes.filter(tile=>game.chime_lit(id-1,tile)).length;
@@ -728,33 +739,10 @@ function drawTube(ctx,x,y,room,note,lit,swing) {
   ctx.fillStyle=dark;ctx.fillRect(px+2,py+h-3,2,1);
   ctx.fillRect(px-1,py+h-2,1,2);ctx.fillRect(px+6,py+h-2,1,2);
 }
-function musicAtBottom() { return game.player_at()<60; }
-function drawMusicScore(now) {
-  const id=game.level()+1,n=noteCount(id),y=musicAtBottom()?128:2;
-  const ink=mode.value==='dmg'?'#fff':'#fff2bc';
-  pixelBox(2,y,156,14,'#303443');
-  // A slingshot and moving pellet demonstrate the same action from either bank.
-  screen.fillStyle=ink;
-  screen.fillRect(4,y+2,7,10);
-  lettering(5,y+4,'B',mode.value==='dmg'?'#000':'#303443');
-  screen.fillStyle=ink;
-  screen.fillRect(13,y+2,2,4);screen.fillRect(18,y+2,2,4);
-  screen.fillRect(15,y+5,3,2);screen.fillRect(15,y+7,2,5);
-  if(n<3) screen.fillRect(20+Math.floor(now/130)%4,y+3,1,1);
-  for(let i=0;i<3;i++) {
-    const x=24+i*6,h=10-i*3;
-    screen.fillStyle=i<n?ink:(mode.value==='dmg'?'#aaa':'#bd9669');
-    screen.fillRect(x,y+2,4,h);
-    if(i>=n) {screen.fillStyle=mode.value==='dmg'?'#000':'#303443';screen.fillRect(x+1,y+3,2,h-2);}
-  }
-  const hint=n===3?musicGoal(id):now<missedUntil?(n?'Restarted: middle':'Try longest first'):
-    ['Shoot long to short','1/3  Middle next','2/3  Shortest next'][n];
-  lettering(44,y+4,hint,ink);
-}
 function struckChime(room,note,prior) {
   struckAt=performance.now(); struckNote=note; demoBeat=-1;
   const n=noteCount(room+1);
-  missedUntil=prior<3 && prior!==note?struckAt+1800:0;
+  if(places[room+1].town && n===3 && prior<3) gateLiftStart=struckAt;
   chime(n || prior===3?'tube':'bump',note*2);
   if(n===3 && prior<3) kitchenSong('reed');
   demoStart=n?Infinity:struckAt+750;
@@ -788,6 +776,16 @@ function drawRoomActivities(now) {
       if(game.story_facts()&flags.shared) drawMug(p.x+1,deck-6,true,!!(game.story_facts()&flags.cider));
     }
   }
+  if(place.cargo==='cups' && game.filled() && !walk) {
+    board.forEach((id,tile)=>{
+      if(id!==assets.ids.PLINTH || game.piece(tile)!==2) return;
+      const p=actorAt(tile,''), rise=Math.floor(now/240)%6;
+      for(const dx of [4,9]) {
+        const x=p.x+dx+(rise%4<2?1:0), y=p.y-rise+(dx===4?-2:0);
+        pixelBox(x-1,y,3,2,'#53484a');pixelBox(x,y-1,1,2,'#fff2bc');
+      }
+    });
+  }
   if(place.cargo==='apples' && game.filled()) {
     const p=actorAt(board.indexOf(assets.ids.PLINTH),'');
     const drip=Math.floor(now/100)%5;
@@ -797,7 +795,6 @@ function drawRoomActivities(now) {
     const bee=actorAt(game.guide_at(),'');
     const sipping=now%4200<1150;
     drawMug(bee.x+12,bee.y+(sipping?0:8),true,true);
-    if(sipping) emblem('heart',bee.x+3,bee.y-20);
   }
   if(place.cargo==='garden' && game.filled()) {
     const plot=board.indexOf(assets.ids.PLINTH), p=actorAt(plot,'');
@@ -820,7 +817,7 @@ function drawRoomActivities(now) {
   if(!tubes) {demoRoom=-1;return;}
   if(demoRoom!==room) {
     demoRoom=room; demoBeat=-1; struckNote=-1;
-    demoStart=noteCount(room+1)?Infinity:now+450; missedUntil=0;
+    demoStart=noteCount(room+1)?Infinity:now+450;
   }
   const score=scoreBeforeImpact??noteCount(room+1), solved=score===3;
   // The wind plays the actual instruments. The swing and the three pipe
@@ -849,7 +846,8 @@ function drawRoomActivities(now) {
 }
 function activityReport(place) {
   if (place.chimes) {
-    return ' '+musicLead(game.level()+1).join(' ');
+    const gate=place.onTune==='beacon'?(game.story_facts()&flags.beacon?' The east gate is raised.':' The east gate is closed.'):'';
+    return ' '+musicLead(game.level()+1).join(' ')+gate;
   }
   if(place.cargo==='cups') return ' Cups on saucers: '+game.filled()+' of '+game.crates()+'.';
   if(place.cargo==='fish') return game.filled()?' Fish delivered. The plank to Ada is up.':' A fish basket waits for the ferry.';
@@ -864,13 +862,11 @@ function activityReport(place) {
   if(place.cargo==='wheels') return ' Wagon wheels fitted: '+game.filled()+' of 2.';
   return '';
 }
-let seenFacts=0, flights=[], hitFlash=0, fallen=0, hitRook=0, enemyTween=null;
-function witnessSounds(from) {
-  if (!Number.isInteger(from)) from=game.player_at();
-  const facts=game.story_facts(), now=performance.now();
+let seenFacts=0, hitFlash=0, fallen=0, hitRook=0, enemyTween=null;
+function witnessSounds() {
+  const facts=game.story_facts();
   goals.forEach((goal,i)=>{
     if (!(seenFacts&goalMasks[i]) && (facts&goalMasks[i])) {
-      flights.push({key:goal.id,index:i,tile:from,room:game.level(),start:now});
       if(goal.id==='song') kitchenSong(facts&flags.cups?'cups':'reed');
       else chime('keepsake',i);
     }
@@ -920,7 +916,7 @@ function drawPorch(room) {
     pixelBox(x+26+Math.floor(rise/2),y-11-rise,3,2,'#fff2bc');
     if(places[room+1].landmark==='spring') {
       const guest=facts&flags.cups?'BADGER':'FROG';
-      drawCast([{pose:guest,x:x+29,y:y-3}]);
+      drawCast([{pose:guest,x:x+29,y:y-3,helped:residentHelped(guest==='BADGER'?'im':'lou')}]);
       if(now%2400<1150) emblem('song',x+34,y-24+Math.floor(now/400)%2);
     }
   }
@@ -946,11 +942,6 @@ let soundedArrival=-1, soundedBeat=-1;
 function drawFieldSigns(now) {
   const here=game.level()+1, place=places[here], facts=game.story_facts();
   const bob=Math.round(Math.sin(now/240)), local=goalAt(here), drop=game.sound_drop();
-  const host=people.find(p=>p.from===here && p.meetAfterWork);
-  if(host && besideGuide() && voyage.helped.includes(host.id)) {
-    const p=actorAt(game.guide_at(),'');
-    emblem('heart',p.x+5,p.y-17+bob);
-  }
   if(place.landing!==undefined && local>=0 && !(facts&goalMasks[local]) && drop===255) {
     // The player can see the actual prize from the opposite bank.
     const p=actorAt(place.landing,'');
@@ -960,41 +951,9 @@ function drawFieldSigns(now) {
     const p=actorAt(drop,'');pixelBox(p.x+3,p.y+12,10,2,'#68634c');
     emblem(goals[local].id,p.x+4,p.y+2+bob);
   }
-  // Collected gifts are visible while moving. Each flies from its world
-  // source to the identical socket, then remains there across saves.
-  const y=game.player_at()<20?130:2;
-  const route=departureRoute();
-  const cupPuzzle=place.cargo==='cups';
-  const ramPuzzle=game.ram_at()!==255 && game.piece(game.ram_at())!==4;
-  const showGifts=!ramPuzzle && !cupPuzzle && !place.chimes && !route.stops.length;
-  if(ramPuzzle) {
-    const moves=game.ram_moves();
-    const hint=moves?moves+(moves===1?' move left':' moves left'):'Stun with slingshot';
-    const top=route.stops.length?(y===2?16:116):y;
-    pixelBox(2,top,hint.length*6+6,12,'#303443');
-    lettering(5,top+2,hint,mode.value==='dmg'?'#fff':'#fff2bc');
-  }
-  if(cupPuzzle && !route.stops.length) {
-    const hint=drop!==255?'Pick up the song':game.filled()===game.crates()?'Both cups ringing':'Cups on saucers '+game.filled()+'/'+game.crates();
-    pixelBox(2,y,hint.length*6+6,12,'#303443');
-    lettering(5,y+2,hint,mode.value==='dmg'?'#fff':'#fff2bc');
-  }
-  if(showGifts) {pixelBox(2,y,46,12,'#303443');emblem('pip',3,y+1);}
-  const rescue=valleyRescues(), count=rescue.ready+'/'+rescue.roster.length;
-  const allHome=rescue.inTown===rescue.roster.length;
-  const progress=allHome?'All home':count+' helped';
-  if(route.stops.length) drawDepartureCompass(route,place.chimes?(musicAtBottom()?114:17):y);
-  if(showGifts) {
-    pixelBox(49,y,progress.length*6+6,12,'#303443');
-    lettering(52,y+2,progress,mode.value==='dmg'?'#fff':'#fff2bc');
-  }
-  flights=flights.filter(f=>now-f.start<1300 && f.room===game.level());
-  if(showGifts) goals.forEach((g,i)=>emblem(g.id,16+i*10,y+1,!!(facts&goalMasks[i]) && !flights.some(f=>f.index===i && now-f.start<850)));
-  for(const f of flights) {
-    const t=Math.min(1,(now-f.start)/850),from=actorAt(f.tile,'');
-    emblem(f.key,from.x+4+(16+f.index*10-from.x-4)*t,from.y+3+(y-from.y-2)*t-16*Math.sin(Math.PI*t));
-  }
+  drawDeparturePointer(departureRoute());
   if(game.foe_active() || now<fallen) {
+    const y=game.player_at()<20?130:2;
     pixelBox(125,y,32,11,'#303443');
     for(let i=0;i<3;i++) emblem('heart',127+i*10,y+2,now>=fallen && i<game.player_hp());
   }
@@ -1226,7 +1185,6 @@ function supperPicture(now,photo,t,sip,pour,arriving,toast) {
     b(52,103,1,3,'cream');b(52,109,2,3,'ink');b(55,109,2,3,'ink');
     b(48,104,4,2,'ink');b(48,106,2,1,'ink');
     if(pour<3) b(48,107,1,2,cider?'copper':'leaf');
-    if(sip>.75) emblem('heart',19,93);
     const x=44-Math.round(4*sip),y=108-Math.round(5*sip);
     if(sip>0) {
       // Anchor the sleeve to the near shoulder; its cuff follows the handle.
@@ -1283,9 +1241,8 @@ function surveyInput(button) {
   });
 }
 function drawSurvey() {
-  const b=supperBox, mono=mode.value==='dmg'?1:0, s=voyage.survey;
-  b(0,0,160,144,'river');b(0,0,160,16,'ink');lettering(5,5,'Channel survey',eveningColors.cream[mono]);
-  lettering(129,5,((s.marks&1)+((s.marks>>1)&1))+'/2',eveningColors.cream[mono]);
+  const b=supperBox, s=voyage.survey;
+  b(0,0,160,144,'river');
   const xy=i=>[16+(i%8)*16,17+Math.floor(i/8)*15];
   [...channel].forEach((c,i)=>{
     const [x,y]=xy(i);
@@ -1294,27 +1251,31 @@ function drawSurvey() {
       b(x+6,y+2,5,5,'mist');b(x+4,y+7,5,2,'far');
     } else if(c==='1'||c==='2') {
       const lit=!!(s.marks&(c==='1'?1:2));
-      b(x+3,y+11,10,2,'ink');b(x+5,y+8,6,3,'cream');b(x+7,y+3,2,6,'ink');
-      b(x+7,y+2,6,4,lit?'cream':'copper');if(lit) b(x+8,y+3,3,1,'ink');
+      b(x+3,y+11,10,2,'ink');b(x+5,y+8,6,3,'cream');b(x+7,y+2,2,7,'ink');
+      if(lit) {b(x+8,y+2,7,4,'cream');b(x+9,y+3,4,1,'ink');}
+      else b(x+8,y+4,3,5,'copper');
     } else if(c==='D'||c==='S') {
       b(x,y+3,16,10,'ink');b(x+1,y+4,14,7,'plank');
       for(let n=2;n<15;n+=4)b(x+n,y+4,1,7,'wood');
-      if(c==='D') for(const n of [1,7,13]) b(x+n,y+2,2,3,'cream');
+      if(c==='D') {
+        for(const n of [1,7,13]) b(x+n,y+2,2,3,'cream');
+        if(s.marks===3) routeFlag(x+10,y-6);
+      }
     } else {b(x+3,y+10,5,1,'ripple');b(x+8,y+9,2,1,'ripple');}
   });
   const [x0,y0]=xy(glide?.from??s.pos), [x1,y1]=xy(glide?.to??s.pos);
   const x=Math.round(x0+(x1-x0)*(glide?.t??0)), y=Math.round(y0+(y1-y0)*(glide?.t??0));
   b(x,y+9,16,3,'ink');b(x+2,y+12,12,2,'wood');b(x+3,y+9,10,2,'copper');
   b(x+6,y+2,5,6,'ink');b(x+7,y+3,3,3,'cream');b(x+7,y+7,3,2,'river');
-  b(0,126,160,18,'ink');lettering(5,132,surveyHint,eveningColors.cream[mono]);
-  status.textContent='Channel survey. '+((s.marks&1)+(s.marks>>1))+' of 2 buoys. '+surveyHint;
+  const report='Channel survey. '+((s.marks&1)+(s.marks>>1))+' of 2 buoys. '+surveyHint;
+  if(status.textContent!==report) status.textContent=report;
 }
 
 const town=assets.story.town, people=town.residents;
 const guestIds=new Set(people.map(p=>p.id));
 const validGuests=ids=>Array.isArray(ids)?[...new Set(ids.filter(id=>guestIds.has(id)))]:[];
 let voyage=readVoyage(), albumPage=0, albumRoll=false, folkIndex=0, albumReturn='playing';
-let quayTitleUntil=0, lastDistrict=0;
+let liftingGateTile=null;
 
 function readVoyage(data={}) {
   const photos=Array.isArray(data?.photos)?data.photos.filter(p=>p?.map==='larkspur' &&
@@ -1323,6 +1284,9 @@ function readVoyage(data={}) {
     })):[];
   return {helped:validGuests(data?.helped),photos,berth:data?.berth??null,
     survey:readSurvey(data?.survey), islandBell:!!data?.islandBell, chart:!!data?.chart, mailed:!!data?.mailed, ciderStamp:!!data?.ciderStamp};
+}
+function residentHelped(id) {
+  return !!id && (voyage.helped.includes(id) || voyage.photos.some(photo=>photo.guests.includes(id)));
 }
 function besideGuide() {
   const tile=game.player_at(), guide=game.guide_at(), w=game.width();
@@ -1351,14 +1315,9 @@ function valleyRescues() {
   return {home,helped,roster,inTown,ready,visited,areas:rooms.length,
     complete:visited===rooms.length && inTown===roster.length};
 }
-function rescueMark(x,y,state) {
-  const shapes={
-    waiting:['..xxx..','.x...x.','.....x.','...xx..','...x...','.......','...x...'],
-    ready:['.......','......x','.....xx','.x..xx.','.xxxx..','..xx...','.......'],
-    home:['...x...','..xxx..','.xxxxx.','xxxxxxx','.xxxxx.','.xx.xx.','.xx.xx.']
-  };
-  supperBox(x,y,9,9,'ink');
-  shapes[state].forEach((row,j)=>[...row].forEach((c,i)=>{if(c==='x') supperBox(x+1+i,y+1+j,1,1,'cream');}));
+function rescueMark(x,y,helped) {
+  if(helped) emblem('heart',x,y+1);
+  else lettering(x+2,y+1,'?',mode.value==='dmg'?'#000':'#303849');
 }
 function syncResidents() {
   const roster=townPopulation();
@@ -1380,7 +1339,7 @@ function sailToTown() {
 }
 function travel(room,tile,heading) {
   if(!game.travel_to(room,tile,heading)) return;
-  releaseControls(); supper=null; view='playing'; demoRoom=porchRoom=-1;lastDistrict=0;
+  releaseControls(); supper=null; view='playing'; demoRoom=porchRoom=-1;
   paintGround(); render(); checkpoint(); chime('door'); screen.canvas.focus({preventScroll:true});
 }
 function previewTown() {
@@ -1461,18 +1420,6 @@ function townInteract() {
   }
   return true;
 }
-function drawTownPrompt() {
-  const room=game.level()+1,now=performance.now();
-  if(lastDistrict!==room) {lastDistrict=room;quayTitleUntil=now+1800;}
-  if(!facingName() && now<quayTitleUntil) {
-    const title=places[room].name,y=game.player_at()<50?123:3;
-    const w=title.length*6+12;
-    pixelBox(3,y,w,17,'#303443');pixelBox(4,y+2,2,13,'#c29760');
-    lettering(10,y+5,title,mode.value==='dmg'?'#fff':'#fff2bc');
-  }
-
-}
-
 // Waterfront scenery is drawn into the room layer so the roofs, moorings
 // and gates scroll with their collision tiles. Each frontage has a fixed
 // counter for a single resident; the shutter stays down until they settle.
@@ -1665,7 +1612,17 @@ function paintTown(ctx,room) {
   // An actual locked gate is the one prop that can occupy a crossing.
   for(let i=0;i<90;i++) {
     const side=game.field_exit(room,i);
-    if(side===255 || game.place_open(game.field_neighbor(room,side))) continue;
+    if(side===255) continue;
+    const dest=game.field_neighbor(room,side), open=game.place_open(dest);
+    if(place.onTune && places[dest+1]?.need===place.onTune) {
+      const {x,y}=actorAt(i,'');
+      box(x+1,y-7,14,7,'dark');box(x+2,y-6,12,2,'wood');
+      box(x+4,y-3,8,2,'amber');box(x+7,y-3,2,2,'wood');
+      if(!open) gateBars(ctx,x,y,0);
+      if(open && ctx===groundCtx) liftingGateTile=i;
+      continue;
+    }
+    if(open) continue;
     const p=actorAt(i,'');
     if(side<2) {
       box(p.x+4,p.y,8,16,'dark');box(p.x+6,p.y,4,16,'wood');
@@ -1676,15 +1633,37 @@ function paintTown(ctx,room) {
     }
   }
 }
-function openAlbum(from) {
-  releaseControls();albumPage=Math.max(0,voyage.photos.length-1);albumRoll=!voyage.photos.length;
-  folkIndex=0;
+// The ground layer keeps the winch housing on both visits. The bars stay
+// down during pellet flight, then retract as the last tube rings.
+function gateBars(ctx,x,y,slide) {
+  const mono=mode.value==='dmg'?1:0;
+  ctx.save();ctx.beginPath();ctx.rect(x,y,16,16);ctx.clip();
+  y-=slide;
+  ctx.fillStyle=quayInk.dark[mono];
+  ctx.fillRect(x+5,y,3,16);ctx.fillRect(x+9,y,3,16);
+  for(const dy of [0,6,12]) {
+    ctx.fillStyle=quayInk.dark[mono];ctx.fillRect(x+1,y+dy,14,4);
+    ctx.fillStyle=quayInk.amber[mono];ctx.fillRect(x+2,y+dy,12,2);
+    ctx.fillStyle=quayInk.wood[mono];ctx.fillRect(x+8,y+dy,2,2);
+  }
+  ctx.restore();
+}
+function drawLiftingGate(now) {
+  const slide=scoreBeforeImpact===2?0:Math.max(0,Math.round((now-gateLiftStart-160)/45));
+  if(slide<16) {
+    const {x,y}=actorAt(liftingGateTile,'');
+    gateBars(screen,x,y,slide);
+  }
+}
+function openAlbum(from,showPeople=false) {
+  releaseControls();albumPage=Math.max(0,voyage.photos.length-1);albumRoll=showPeople || !voyage.photos.length;
+  folkIndex=Math.max(0,people.findIndex(p=>residentHelped(p.id)));
   albumReturn=from;view='album';render();
 }
 function albumInput(button) {
   const n=voyage.photos.length;
   if(button==='b'||button==='select'||button==='start') {
-    view=albumReturn;render();if(button==='start') openMenu('pause');return;
+    view=button==='select' && albumReturn==='help'?'playing':albumReturn;render();if(button==='start') openMenu('pause');return;
   }
   if(button==='a' && n) albumRoll=!albumRoll;
   if(albumRoll && ['left','right','up','down'].includes(button))
@@ -1695,7 +1674,7 @@ function albumInput(button) {
 function drawAlbum() {
   const photos=voyage.photos, p=photos[albumPage], residents=townPopulation();
   const ink=mode.value==='dmg'?'#000':'#303849',paper=mode.value==='dmg'?'#fff':'#f4e5bc';
-  const names=people.filter(r=>residents.has(r.id));
+  const names=people.filter(r=>residentHelped(r.id));
   if(!albumRoll && p) {
     supperPicture(performance.now(),p,1,0,3,false,true);
     supperBox(0,116,160,28,'ink');
@@ -1706,10 +1685,11 @@ function drawAlbum() {
   }
   screen.fillStyle=paper;screen.fillRect(0,0,160,144);
   screen.fillStyle=ink;screen.fillRect(0,0,160,16);
-  lettering(4,5,'Bellwick folk',paper);lettering(128,5,names.length+'/'+people.length,paper);
+  const title=albumReturn==='help'?'People helped':'Bellwick folk';
+  lettering(4,5,title,paper);lettering(128,5,names.length+'/'+people.length,paper);
   const first=9*Math.floor(folkIndex/9);
   people.slice(first,first+9).forEach((r,i)=>{
-    const x=27+i%3*52,y=17+Math.floor(i/3)*32,known=residents.has(r.id);
+    const x=27+i%3*52,y=17+Math.floor(i/3)*32,known=residentHelped(r.id);
     screen.fillStyle=mode.value==='dmg'?'#999':known?'#bec7b0':'#a7afa9';
     screen.fillRect(x-10,y,20,22);
     if(known) screen.drawImage(characters[r.pose][mode.value],x-8,y-2);
@@ -1721,13 +1701,16 @@ function drawAlbum() {
   const current=people[folkIndex], source=game.field_seen(current.from-1)?places[current.from].name:'Unexplored in Larkspur';
   const caption=residents.has(current.id)?places[current.home[0]].name:source;
   lettering(4,114,caption,ink);
+  const rescues=valleyRescues();
+  const progress=rescues.complete?'Larkspur complete':rescues.visited+'/'+rescues.areas+' places   '+rescues.inTown+'/'+rescues.roster.length+' home';
+  lettering(4,123,progress,ink);
   if(voyage.ciderStamp) fieldSprite(screen,'apples',142,104);
   if(voyage.mailed) {
     supperBox(132,115,8,6,'ink');supperBox(133,116,6,3,'cream');
     supperBox(135,117,2,2,'copper');
   }
-  lettering(4,133,'PAD LOOK  A PHOTO  B BACK',ink);
-  status.textContent='Bellwick folk. '+names.length+' of '+people.length+'. '+names.map(r=>r.name).join(', ')+'. '+caption+'. '+(voyage.mailed?'Reed Island chart sent.':'');
+  lettering(4,133,photos.length?'PAD LOOK  A PHOTO  B BACK':'PAD LOOK           B BACK',ink);
+  status.textContent=title+'. Helped '+names.length+' of '+people.length+'. '+names.map(r=>r.name).join(', ')+'. '+(residentHelped(current.id)?current.name+'. ':'')+caption+'. '+progress+'. '+(voyage.mailed?'Reed Island chart sent.':'');
 }
 
 // The same entries drive the hold-up, the pack and restored games.
@@ -1808,10 +1791,6 @@ function drawReceipt() {
   screen.save();screen.translate(64,y+9);screen.scale(2,2);screen.imageSmoothingEnabled=false;
   drawItem(id,0,0);screen.restore();
   lettering(80-items[id][0].length*3,109,items[id][0],eveningColors.cream[mode.value==='dmg'?1:0]);
-  if(id==='song') {
-    b(5,119,150,15,'ink');
-    lettering(12,123,'For Pip at Star Spring',eveningColors.cream[mode.value==='dmg'?1:0]);
-  }
   const announcement='Received '+items[id][0]+'.'+(id==='song'?' Calls guests to Star Spring.':'');
   if(status.textContent!==announcement) status.textContent=announcement;
   cancelAnimationFrame(receiptFrame);receiptFrame=requestAnimationFrame(()=>render());
@@ -1877,26 +1856,29 @@ function departureRoute() {
       const next=outside?tile:y*w+x, kind=board[next];
       if(!outside && stop && (places[id].landmark==='spring'?kind===7:kind===6 || (stop.ride && kind===8))) {
         const steps=[];
+        let crossing=null;
         for(let k=key;k!==start;) {
           const parent=parents.get(k);
           steps.push(parent.d);
+          if(parent.crossing) crossing=parent.crossing;
           k=parent.key;
         }
         steps.reverse();
-        cachedRoute={stops,stop,steps,face:d,atWagon:kind===8};
+        cachedRoute={stops,stop,steps,crossing,boardingTile:next,face:d,atWagon:kind===8};
         return cachedRoute;
       }
-      let dest;
+      let dest, crossing=null;
       if(kind===2+d) {
         const other=game.field_neighbor(id-1,d)+1;
         if(!boards.has(other)) continue;
         const land=d===0?next+w-1:d===1?next-w+1:d===2?next+size-w:next-size+w;
         dest=other*size+land;
+        crossing={tile:next,direction:d};
       } else {
         if(outside || kind<1 || kind>5) continue;
         dest=id*size+next;
       }
-      if(!parents.has(dest)) {parents.set(dest,{key,d});queue.push(dest);}
+      if(!parents.has(dest)) {parents.set(dest,{key,d,crossing});queue.push(dest);}
     }
   }
   return cachedRoute;
@@ -1912,21 +1894,24 @@ function routeMessage(route) {
   if(game.held_at()!==255) next='Release to walk';
   else if(route.steps.length) next='Walk '+['west','east','north','south'][route.steps[0]];
   else if(route.stop) next=route.atWagon?'Face the wagon':'Face '+stop.host;
+  if(route.crossing) next+='; take the '+['west','east','north','south'][route.crossing.direction]+' crossing';
   return stop.label+' at '+places[stop.id].name+'. '+next+'.';
 }
-function drawDepartureCompass(route,y) {
-  const stop=route.stop??route.stops[0];
-  if(!stop) return;
-  let caption=stop.label;
-  if(game.held_at()!==255) caption='Release to walk';
-  else if(route.stop && !route.steps.length) caption=route.atWagon?'Board wagon':'Meet '+stop.host;
-  const width=caption.length*6+24;
-  pixelBox(2,y,width,12,'#303443');routeFlag(3,y+1);
-  lettering(14,y+2,caption,mode.value==='dmg'?'#fff':'#fff2bc');
-  if(route.stop && game.held_at()===255) {
-    const dir=route.steps[0]??route.face, [dx,dy]=offsets[dir],x=width-3,cy=y+6;
-    for(let i=-3;i<=1;i++) supperBox(x+dx*i,cy+dy*i,1,1,'cream');
-    for(let i=-3;i<=3;i++) supperBox(x+dx*(2-Math.abs(i))+dy*i,cy+dy*(2-Math.abs(i))+dx*i,1,1,'cream');
+function drawDeparturePointer(route) {
+  if(!route.stop) return;
+  if(!route.crossing) {
+    const p=actorAt(route.boardingTile,'');
+    routeFlag(p.x+11,p.y-5);
+    return;
+  }
+  const {tile,direction}=route.crossing, p=actorAt(tile,''), [dx,dy]=offsets[direction];
+  const x=p.x+8+dx*3, y=p.y+8+dy*3;
+  // An outlined chevron painted on the exact outbound lane.
+  for(const size of [3,1]) {
+    for(let i=-3;i<=3;i++) {
+      const tip=2-Math.abs(i);
+      supperBox(x+dx*tip+dy*i-(size>>1),y+dy*tip+dx*i-(size>>1),size,size,size===3?'ink':'cream');
+    }
   }
 }
 
@@ -1982,7 +1967,7 @@ function drawJournal() {
         else if(places[id].landmark==='spring') emblem('pip',x+6,y+4);
       }
       const person=rescues?.roster.find(p=>p.from===id);
-      if(person) rescueMark(x+12,y+10,rescues.home.has(person.id)?'home':rescues.helped.has(person.id)?'ready':'waiting');
+      if(person) rescueMark(x+12,y+10,rescues.helped.has(person.id));
       if (id===mapRoom) {
         for (const dx of [-2,18]) for (const dy of [-2,16]) {
           box(x+dx,y+(dy<0?-2:19),4,1,paper);
@@ -2016,7 +2001,7 @@ function drawJournal() {
     if(resident) {
       const settled=rescues.home.has(resident.id), ready=rescues.helped.has(resident.id);
       local=resident.name+(settled?' is in Bellwick':ready?' is ready for supper':' needs help');
-      rescueMark(5,100,settled?'home':ready?'ready':'waiting');lettering(17,101,ready && !settled?resident.name+' is ready':local,ink);
+      rescueMark(5,100,ready);lettering(17,101,ready && !settled?resident.name+' is ready':local,ink);
       if(ready) lead=settled?['At '+town.rooms[resident.home[0]].name+'.']:['Pour tea to invite them.'];
       else if(resident.meetAfterWork) {
         lead=(game.room_work(mapRoom-1)&resident.work)===resident.work?
@@ -2056,8 +2041,8 @@ function drawJournal() {
     announcement='Gifts for Pip. '+total+' of '+goals.length+'. '+goals.map((g,i)=>g.name+'. '+(found[i]?'From '+places[g.sources[found[i]]].name:Object.values(g.sources).map(id=>places[id].name).join(' or '))).join('. ')+'. '+hint.join(' ');
   }
   box(0,132,160,12,ink);
-  lettering(5,135,inTown?'PAD LOOK A ALBUM  B CLOSE':giftsPage?'A MAP             B CLOSE':rescues.complete?'Larkspur complete':rescues.visited+'/'+rescues.areas+' places   '+rescues.inTown+'/'+rescues.roster.length+' home',paper);
-  status.textContent=announcement+(inTown?' D-pad explores. A for the picture book. B to close.':giftsPage?' A for map. B to close.':' D-pad explores. A for gifts. B to close.');
+  lettering(5,135,(inTown?'A Album':giftsPage?'A Map':'A Gifts')+'  Select Folk  B Back',paper);
+  status.textContent=announcement+' Select for people helped.'+(inTown?' D-pad explores. A for the picture book. B to close.':giftsPage?' A for map. B to close.':' D-pad explores. A for gifts. B to close.');
 }
 const actions = {left:0,right:1,up:2,down:3,b:6,reset:4,a:5};
 function walkFrame(now) {
@@ -2202,7 +2187,7 @@ async function playShot(before,oldNotes) {
       if (towing) stamp(screen,boat.x-16,boat.y,assets.ids.RUNE,room);
       if (assets.story.places[room+1]?.cargo==='duck') fieldSprite(screen,'duck',boat.x,boat.y-3);
       else if(resident(room)==='OTTER') {
-        drawCast([{...boat,pose:'OTTER'}]);
+        drawCast([{...boat,pose:'OTTER',helped:residentHelped('ada')}]);
         screen.drawImage(characters.FERRY[mode.value],0,17,16,7,boat.x,boat.y+9,16,7);
       }
       else drawCast([boat]);
@@ -2350,6 +2335,8 @@ function press(button,now=performance.now()) {
     checkpoint();
   } else if (button==='start') {
     openMenu('pause');
+  } else if (button==='select' && view==='help' && game.world()===3) {
+    openAlbum('help',true);
   } else if (button==='select' || (button==='b' && view==='help')) {
     view=view==='help'?'playing':'help';
     if (view==='help') { mapRoom=game.level()+1; giftsPage=false; unexploredDirection=null; }
@@ -2399,7 +2386,7 @@ function press(button,now=performance.now()) {
     else if (game.filled()>oldScore) chime('seal');
     if ((game.story_facts()^oldFacts)&(flags.home|flags.road)) { openSupper(); return; }
     if ((game.story_facts()^oldFacts)&flags.asked) kitchenSong();
-    if (result) checkpoint(oldFoe!==255 && oldArmor>game.foe_hp()?oldFoe:game.player_at());
+    if (result) checkpoint();
     if (result===10 || result===11) { playHook(outgoing.map,outgoing.from,result===11,game.shot_end()===oldFoe); return; }
     if (result===7) { playShot(before,oldNotes); return; }
     if (result===14) struckChime(game.level(),places[game.level()+1].chimes.indexOf(game.shot_end()),oldNotes);
@@ -2407,13 +2394,13 @@ function press(button,now=performance.now()) {
       beginPan(outgoing,outgoing.from,now);
       return;
     }
-    if (result===4 || result===8 || result===9 || result===12) {
+    if (result===4 || result===12) {
       const place=places[game.level()+1], facts=game.story_facts();
       if(result===4 && ((place?.actor==='BADGER' && (facts&flags.cups)) ||
          (place?.actor==='FROG' && (facts&flags.tune)) || (place?.actor==='WREN' && (facts&flags.melody))))
         kitchenSong(place.actor==='BADGER'?'cups':'reed');
       const story=(result===4 || result===12)?game.story_scene():255;
-      talk(story!==255?story:result===8?1:result===9?3:result===12?6:guideScene()); return;
+      talk(story!==255?story:result===12?6:guideScene()); return;
     }
     if (result) { paintGround(); render(); if (result===5 || result===13) ramBeat(true); }
   }
@@ -2534,11 +2521,11 @@ const startRoom=townVisit?town.arrival-1:practice?requestedRoom-1:0;
 const saveKey='Tidelock.save.v1.'+(townVisit?'practice.bellwick':practice?'practice.'+requestedRoom:'campaign');
 const saveStatus=document.querySelector('#save-status'), menu=document.querySelector('.game-menu');
 let saved=null, menuScreen='', active=false;
-function checkpoint(source=game.player_at()) {
+function checkpoint() {
   if (!active) return;
   cachedRoute=null;
   rememberHelp();
-  witnessSounds(source);trackItems();
+  witnessSounds();trackItems();
   const data=new Uint8Array(game.memory.buffer,game.save_snapshot(),game.save_size());
   saved={format:7,layoutRevision:5,receipts:[...receipts],surveying:view==='survey',levels:game.levels(),voyage,board:btoa(String.fromCharCode(...data)),room:game.level()+1,mode:mode.value,timing:timing.value,
          supper:view==='supper'?supper.phase:null,
@@ -2694,7 +2681,7 @@ function play(resume) {
   if (resume && !restoreBoard()) { saved=null; openMenu('title'); return; }
   previousPack=packItems();receiptStart=null;cancelAnimationFrame(receiptFrame);
   receipts=Array.isArray(slot?.receipts)?slot.receipts.filter(id=>previousPack.includes(id)):[];
-  seenFacts=game.story_facts(); flights=[]; hitFlash=fallen=hitRook=0; enemyTween=null; porchRoom=demoRoom=-1; porchStep=false;
+  seenFacts=game.story_facts(); gateLiftStart=-Infinity; hitFlash=fallen=hitRook=0; enemyTween=null; porchRoom=demoRoom=-1; porchStep=false;
   if (slot) {
     mode.value=slot.mode==='dmg'?'dmg':'cgb';
     timing.value=slot.timing==='live'?'live':'step';
@@ -2712,7 +2699,6 @@ function play(resume) {
   const speaker=clue && townTarget()?.who;
   if(speaker?.id==='dot' && voyage.mailed && scene===speaker.scene) talk(town.messages.dotPass);
   else if (Number.isInteger(scene) && assets.dialogue.speakers[scene]) talk(scene,clue.page,clue.letters);
-  else if (game.take_intro() && game.world()!==3) talk(guideScene());
   else checkpoint();
   screen.canvas.focus({preventScroll:true});
 }
